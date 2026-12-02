@@ -34,6 +34,32 @@ public sealed class ProgressStoreTests : IDisposable
             m.Exercises.Select((e, j) => new Exercise($"/course/modules/{i + 1:00}-{m.Module}/{j + 1:00}-{e.Id}", j + 1, e)).ToList())).ToList());
 
     [Fact]
+    public void An_exercise_finished_by_a_closed_question_credits_its_skills_and_old_progress_is_repaired_on_load()
+    {
+        var first = Manifest("first", ["a.one"], [], "q1", "q2");
+        var second = Manifest("second", ["b.two"], ["a.one"], "q1");
+        var course = Course(("basics", [first, second]));
+        using var store = new ProgressStore(DbPath);
+
+        // q1 passed, then q2 sent back twice: the last attempt failed, yet the exercise is done and must credit.
+        store.RecordAttempt(Attempt("first", "q1", true, 0), first);
+        store.RecordAttempt(Attempt("first", "q2", false, 1), first);
+        Assert.False(store.HeldSkills().ContainsKey("a.one")); // one revision left: not done yet
+        store.RecordAttempt(Attempt("first", "q2", false, 2), first);
+        Assert.Equal(SkillState.Practiced, store.HeldSkills()["a.one"].State);
+
+        // Progress from before the fix: attempts without the credit (recorded without the manifest here).
+        store.RecordAttempt(Attempt("second", "q1", false, 3));
+        store.RecordAttempt(Attempt("second", "q1", false, 4));
+        Assert.False(store.HeldSkills().ContainsKey("b.two"));
+        Assert.Equal(2, store.CreditDoneExercises(course)); // b.two practiced, a.one applied
+        Assert.Equal((SkillState.Practiced, "second", T0.AddMinutes(4)), (store.HeldSkills()["b.two"].State, store.HeldSkills()["b.two"].Cause, store.HeldSkills()["b.two"].LastExercised));
+        Assert.Equal(SkillState.Applied, store.HeldSkills()["a.one"].State);
+        Assert.Equal(0, store.CreditDoneExercises(course)); // idempotent
+        Assert.True(store.Query(course).Modules[0].Exercises.All(e => e.Passed && e.Unlocked));
+    }
+
+    [Fact]
     public void A_draft_is_kept_per_item_replaced_on_save_and_gone_after_delete()
     {
         using var store = new ProgressStore(DbPath);

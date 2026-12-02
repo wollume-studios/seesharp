@@ -73,9 +73,15 @@ deletes the work directory; nothing else had access to the file.
 ## Skill ledger
 
 One row per transition, as SKILL-MODEL §5 asks. `ProgressStore.RecordAttempt(attempt, manifest)`
-appends the attempt and, if every item of the exercise now has a passing
-attempt, appends `practiced` for each skill in `teaches` and `applied` for each
-in `requires` — only for skills currently below that state. `MarkSummaryRead(module)`
+appends the attempt and, if every item of the exercise is now done (`PassedItems`:
+passed, or a question closed after its correction round — also when the attempt
+just recorded is the second failed answer), appends `practiced` for each skill in
+`teaches` and `applied` for each in `requires` — only for skills currently below
+that state. Until 2026-12-02 only a *passing* attempt credited, so an exercise
+finished by a closed question showed as passed while its skills, and the
+exercises needing them, stayed locked. `CreditDoneExercises(course)` repairs
+that: on every course load (`CourseState.LoadAsync`) it credits each done
+exercise whose skills are missing, dated by its latest attempt; idempotent. `MarkSummaryRead(module)`
 appends `introduced` for every skill the module's exercises teach.
 
 **Decision — re-passing adds no ledger rows.** A transition is a change of
@@ -100,7 +106,7 @@ costs one ledger row that the next pass of the same exercise recreates.
 - `MissingSkills(requires, held)` — required skills below `practiced`; empty = unlocked.
 - `Transitions(skills, state, cause, timestamp, held)` — rows to append.
 
-Exercise passed = every item in the manifest has a passing attempt. Module
+Exercise passed = every item in the manifest is done (`PassedItems`). Module
 unlocked = any exercise unlocked. Module passed = all **mandatory** exercises
 passed; exercises with `optional: true` never block it (`ModuleProgress.Mandatory`
 / `.Optional` split the list). Passing an optional exercise still appends

@@ -209,8 +209,9 @@ public sealed class ProgressStore : IDisposable
     }
 
     /// <summary>
-    /// Appends the attempt and, when every item of <paramref name="exercise"/> now has a passing attempt, credits its skills:
-    /// <c>teaches</c> become <see cref="SkillState.Practiced"/>, <c>requires</c> become <see cref="SkillState.Applied"/> (SKILL-MODEL.md §2).
+    /// Appends the attempt and, when every item of <paramref name="exercise"/> is now done (<see cref="ProgressDerivation.PassedItems"/>:
+    /// passed, or a question closed after its correction round), credits its skills: <c>teaches</c> become
+    /// <see cref="SkillState.Practiced"/>, <c>requires</c> become <see cref="SkillState.Applied"/> (SKILL-MODEL.md §2).
     /// </summary>
     public Attempt RecordAttempt(Attempt attempt, ExerciseManifest exercise)
     {
@@ -219,14 +220,43 @@ public sealed class ProgressStore : IDisposable
         lock (_lock)
         {
             var recorded = RecordAttempt(attempt);
-            if (!attempt.Passed || !exercise.Items.All(i => PassedItems(exercise.Id).Contains(i.Id)))
-                return recorded;
-            var held = HeldSkills();
-            Append(ProgressDerivation.Transitions(exercise.Teaches, SkillState.Practiced, exercise.Id, attempt.Timestamp, held));
-            Append(ProgressDerivation.Transitions(exercise.Requires, SkillState.Applied, exercise.Id, attempt.Timestamp, held));
+            if (exercise.Items.All(i => PassedItems(exercise.Id).Contains(i.Id)))
+                Credit(exercise, attempt.Timestamp);
             return recorded;
         }
     }
+
+    /// <summary>
+    /// Credits every exercise that is done but whose skills are missing, dated by its latest attempt; returns how many skill rows
+    /// it added. Until 2026-12-02 only a <em>passing</em> attempt credited, so an exercise finished by a closed question (two
+    /// answers sent back, often while the AI tutor misbehaved) counted as passed yet left its skills, and every exercise after it, locked.
+    /// Idempotent: run on every course load.
+    /// </summary>
+    public int CreditDoneExercises(Course course)
+    {
+        lock (_lock)
+        {
+            var attempts = Attempts();
+            var before = SkillTransitionCount();
+            foreach (var exercise in course.ExercisesInOrder.Select(e => e.Manifest))
+            {
+                var own = attempts.Where(a => a.ExerciseId == exercise.Id).ToList();
+                var done = ProgressDerivation.PassedItems(own, exercise.Id);
+                if (own.Count > 0 && exercise.Items.All(i => done.Contains(i.Id)))
+                    Credit(exercise, own[^1].Timestamp);
+            }
+            return SkillTransitionCount() - before;
+        }
+    }
+
+    private void Credit(ExerciseManifest exercise, DateTimeOffset timestamp)
+    {
+        var held = HeldSkills();
+        Append(ProgressDerivation.Transitions(exercise.Teaches, SkillState.Practiced, exercise.Id, timestamp, held));
+        Append(ProgressDerivation.Transitions(exercise.Requires, SkillState.Applied, exercise.Id, timestamp, held));
+    }
+
+    private int SkillTransitionCount() => Convert.ToInt32(Execute("SELECT COUNT(*) FROM skill_transition").ExecuteScalar(), CultureInfo.InvariantCulture);
 
     /// <summary>The trainee read a module summary: every skill its exercises teach becomes <see cref="SkillState.Introduced"/>.</summary>
     public void MarkSummaryRead(Module module, DateTimeOffset? timestamp = null)

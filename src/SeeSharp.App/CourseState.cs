@@ -100,6 +100,7 @@ public sealed class CourseState(ProgressStore store, string? courseArgument, boo
         Findings = report.Findings;
         Summary = report.Summary;
         Course = report.Course;
+        Store.CreditDoneExercises(report.Course); // repairs progress from before closed questions credited skills
     }
 
     /// <summary>
