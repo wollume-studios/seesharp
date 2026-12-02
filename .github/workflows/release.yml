@@ -76,7 +76,7 @@ jobs:
         with:
           user: ${{ secrets.NUGET_USER }}
       - name: Push to nuget.org
-        run: dotnet nuget push nupkg/*.nupkg --api-key ${{ steps.login.outputs.NUGET_API_KEY }} --source https://api.nuget.org/v3/index.json --skip-duplicate
+        run: dotnet nuget push nupkg/*.nupkg --api-key ${{ steps.login.outputs.NUGET_API_KEY }} --source https://api.nuget.org/v3/index.json --skip-duplicate --timeout 1200
 
   # IDE plugins: built from the tagged commit with the tag's version. This job runs Gradle and npm
   # code, so it only gets a read-only token (not persisted); attaching happens in plugins-release.
